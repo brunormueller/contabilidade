@@ -8,7 +8,7 @@ import { HttpError, naoEncontrado } from "../lib/erros.js";
 import { log } from "../lib/log.js";
 import { assinar } from "../nfse/assinatura.js";
 import { EVENTO_CANCELAMENTO, montarCancelamento, type MotivoCancelamento } from "../nfse/evento.js";
-import { abrirContexto } from "../nfse/fila.js";
+import { abrirContexto, FOLGA_RELOGIO_MS } from "../nfse/fila.js";
 import { validarXsd } from "../nfse/xsd.js";
 
 type Nota = typeof notas.$inferSelect;
@@ -107,7 +107,7 @@ export async function cancelarNota(d: DB, a: { empresaId: string; notaId: string
     chaveAcesso: n.chaveAcesso!,
     cnpj: ctx.empresa.cnpj,
     ambiente: n.ambiente,
-    dhEvento: new Date(),
+    dhEvento: new Date(Date.now() - FOLGA_RELOGIO_MS),
     cMotivo: String(n.cMotivoCanc) as MotivoCancelamento,
     xMotivo: n.xMotivoCanc!,
   });

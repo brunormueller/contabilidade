@@ -93,6 +93,15 @@ describe("DPS contra o XSD oficial", () => {
     expect((await validarXsd(xml, ambiente)).erros.filter((m) => !/Signature/.test(m))).toEqual([]);
   });
 
+  it("produção: cIndOp de imóvel leva o endereço direto no grupo imovel e passa no XSD (E0932)", async () => {
+    const tomadorEnd = { cep: "89270000", xLgr: "Rua A", nro: "1", xCpl: "", xBairro: "Centro", cMun: "4208906" };
+    const e = { ...empresa, ibsCbs: { ...IBS, cIndOp: "020201" } };
+    const { xml } = montarDps({ empresa: e, nota: { ...nota, tomadorEnd }, ambiente: "producao", dhEmi });
+    expect(xml).toContain("<indDest>0</indDest><imovel><end><CEP>89270000</CEP><xLgr>Rua A</xLgr><nro>1</nro><xBairro>Centro</xBairro></end></imovel><valores>");
+    expect((await validarXsd(xml, "producao")).erros.filter((m) => !/Signature/.test(m))).toEqual([]);
+    expect(() => montarDps({ empresa: e, nota, ambiente: "producao", dhEmi })).toThrow(/endereço/);
+  });
+
   it("produção exige cIndOp no grupo IBS/CBS", () => {
     const e = { ...empresa, ibsCbs: { ...IBS, cIndOp: undefined } };
     expect(() => montarDps({ empresa: e, nota, ambiente: "producao", dhEmi })).toThrow(/cIndOp/);

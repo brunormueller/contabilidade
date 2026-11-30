@@ -26,6 +26,7 @@ export const ORCAMENTO_MS = 35_000;
 // Resultado incerto: espera 1, 2, 4… até 60 min. Depois de tantas tentativas, para e espera
 // o usuário mandar reprocessar.
 export const MAX_TENTATIVAS = 8;
+export const FOLGA_RELOGIO_MS = 120_000;
 const espera = (tentativa: number) => Math.min(60, 2 ** (tentativa - 1)) * 60_000;
 
 type Nota = typeof notas.$inferSelect;
@@ -120,7 +121,8 @@ async function processarNota(d: DB, ctxP: Promise<Contexto>, n: Nota, lease: Dat
       if (r.tipo === "existe") return buscarNfse(ctx, r.chaveAcesso, docs, fechar, incerto);
     }
 
-    const dhEmi = new Date();
+    // E0008: a emissão não pode ser posterior ao processamento, e o relógio da Sefin pode estar atrás
+    const dhEmi = new Date(Date.now() - FOLGA_RELOGIO_MS);
     let xml: string;
     try {
       xml = montarDps({ empresa: empresaDps(ctx.empresa), nota: notaDps(n), ambiente: n.ambiente, dhEmi }).xml;

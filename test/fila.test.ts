@@ -75,6 +75,14 @@ describe("criar lote", () => {
     expect((await (await c.get("/api/empresa")).json()) as { proxDPS: number }).toMatchObject({ proxDPS: 1 });
   });
 
+  it("a DPS sai com a emissão um pouco atrás do relógio, para a Sefin não a ver no futuro (E0008)", async () => {
+    const { c, lote } = await novoLote([linha()]);
+    const antes = Date.now();
+    await c.post(`/api/lotes/${lote.id}/processar`);
+    const [n] = await d.select().from(notas);
+    expect(n!.dhEmi!.getTime()).toBeLessThanOrEqual(antes - 60_000);
+  });
+
   it("mudar o município da empresa atualiza o Id das notas que ainda não saíram", async () => {
     const { c, lote } = await novoLote();
     const atual = (await (await c.get("/api/empresa")).json()) as Record<string, unknown>;
