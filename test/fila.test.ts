@@ -109,6 +109,39 @@ describe("criar lote", () => {
     expect(depois.map((n) => [n.id, n.status])).toEqual([[a!.id, "rejeitada"], [b!.id, "autorizada"]]);
   });
 
+  it("não emite de novo o mesmo CPF/CNPJ no mês sem confirmação; cancelada e rejeitada não contam", async () => {
+    const { c } = await novoLote([linha()]);
+    type Rows = { rows: { repetida: string | null; aviso: string | null }[] };
+    const outra = linha({ tomador_documento: "529.982.247-25" });
+    const planilha = [linha({ valor: "5" }), outra, { ...outra }, linha({ tomador_documento: "529.982.247-25", valor: "9" })];
+    const v = (await (await c.post("/api/lotes/validar", { linhas: planilha })).json()) as Rows;
+    expect(v.rows.map((r) => [r.repetida, r.aviso])).toEqual([
+      [expect.stringMatching(/Já existe uma nota na fila/), null],
+      [null, null],
+      [expect.stringMatching(/Linha igual à linha 3/), null],
+      [null, expect.stringMatching(/mesmo CPF/)],
+    ]);
+
+    const r = await c.post("/api/lotes", { chave: randomUUID(), linhas: planilha });
+    const b = (await r.json()) as { lote: Resumo; ignoradas: { linha: number }[] };
+    expect([b.lote.qtd, b.ignoradas.map((i) => i.linha)]).toEqual([2, [2, 4]]);
+    const so = await c.post("/api/lotes", { chave: randomUUID(), linhas: [linha()] });
+    expect(so.status).toBe(400);
+    expect(JSON.stringify(await so.json())).toMatch(/já têm nota/);
+    expect((await c.post("/api/lotes", { chave: randomUUID(), linhas: [linha()], incluirRepetidas: true })).status).toBe(201);
+
+    await d.update(notas).set({ status: "cancelada" });
+    expect((await c.post("/api/lotes", { chave: randomUUID(), linhas: [linha()] })).status).toBe(201);
+  });
+
+  it("não reenvia rejeitada de cliente que já saiu por outro lote", async () => {
+    const { c, lote } = await novoLote([linha()]);
+    await d.update(notas).set({ status: "rejeitada" });
+    await c.post("/api/lotes", { chave: randomUUID(), linhas: [linha()] });
+    const r = (await (await c.post(`/api/lotes/${lote.id}/reprocessar`)).json()) as { reprocessadas: number; bloqueadas: string[] };
+    expect(r).toMatchObject({ reprocessadas: 0, bloqueadas: ["Metalúrgica Itapocu"] });
+  });
+
   it("contador importa, processa e reprocessa o lote", async () => {
     const k = await comoContador();
     const r = await k.post("/api/lotes", { chave: randomUUID(), linhas: [linha()] });

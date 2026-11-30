@@ -2528,6 +2528,7 @@
             chave: b.chave,
             arquivo: b.fileName,
             linhas: b.objs,
+            incluirRepetidas: !!b.incluirRepetidas,
           });
           batch = {
             phase: "lote",
@@ -2591,7 +2592,8 @@
       }
       const podeReenviar = (n) => podeEmitir() && (n.status === "rejeitada" || (n.status === "verificar" && !n.proximaTentativaEm));
       async function reprocessarLote(b, notaId) {
-        await api("POST", `/lotes/${b.loteId}/reprocessar`, notaId ? { notaId } : {});
+        const r = await api("POST", `/lotes/${b.loteId}/reprocessar`, notaId ? { notaId } : {});
+        if (r.bloqueadas.length) toast(`Não reenviado, já há nota neste mês: ${r.bloqueadas.slice(0, 3).join(", ")}${r.bloqueadas.length > 3 ? ` e mais ${r.bloqueadas.length - 3}` : ""}`);
         await atualizarLote(b);
         processarLote(b);
       }
@@ -2660,10 +2662,14 @@
         if (!a) return "";
         return `<div class="banner bad"><b>${esc(a.msg)}</b>${a.lista && a.lista.length ? `${a.lista.map(esc).join(" ")} <button class="link" data-action="nav" data-view="config">Abrir Empresa e certificado</button>` : ""}</div>`;
       }
+      /** Linha que vai para o lote: sem erro e, se repetida, só com a confirmação marcada. */
+      const vaiEmitir = (r) => !r.errors.length && (!r.repetida || !!batch.incluirRepetidas);
       function linhaPreview(r) {
         const st = r.errors.length
           ? '<span class="chip bad">Com erro</span>'
-          : batch.enviando
+          : !vaiEmitir(r)
+            ? '<span class="chip warn">Não será emitida</span>'
+            : batch.enviando
             ? '<span class="chip brand pulse">Enviando</span>'
             : '<span class="chip neutral">Pronta</span>';
         return `<tr>
@@ -2673,7 +2679,7 @@
       <td class="num" data-label="Valor">${r.valor > 0 ? brl(r.valor) : "—"}</td>
       <td class="num" data-label="Retenções">${retencoes(r).length ? `${retencoes(r).join("<br>")}<span class="sub">líquido ${brl(r.vLiq)}</span>` : '<span class="muted">—</span>'}</td>
       <td data-label="Vencimento">${fmtDate(r.vencimento)}</td>
-      <td data-label="Situação">${st}${r.errors.length ? `<ul class="errlist">${r.errors.map((e) => `<li>${esc(e)}</li>`).join("")}</ul>` : ""}</td>
+      <td data-label="Situação">${st}${r.errors.length ? `<ul class="errlist">${r.errors.map((e) => `<li>${esc(e)}</li>`).join("")}</ul>` : ""}${r.repetida || r.aviso ? `<span class="sub">${esc(r.repetida || r.aviso)}</span>` : ""}</td>
     </tr>`;
       }
       function linhaNota(n) {
@@ -2694,8 +2700,9 @@
         if (!batch || batch.phase === "erro" || batch.phase === "lendo")
           return telaInicialLote(lotes);
         if (batch.phase === "preview") {
-          const ok = batch.rows.filter((r) => !r.errors.length),
-            bad = batch.rows.length - ok.length;
+          const ok = batch.rows.filter(vaiEmitir),
+            bad = batch.rows.filter((r) => r.errors.length).length,
+            rep = batch.rows.filter((r) => !r.errors.length && r.repetida).length;
           const total = ok.reduce((a, r) => a + r.valor, 0),
             liquido = ok.reduce((a, r) => a + r.vLiq, 0);
           const totTxt =
@@ -2709,6 +2716,7 @@
     <div class="spread"><div><h1>Conferir lote</h1><p class="lead" style="margin:0">${esc(batch.fileName)}: ${ok.length} ${plural(ok.length, "nota pronta", "notas prontas")}, total de ${totTxt}${bad ? `. ${bad} ${plural(bad, "linha")} com erro ${bad > 1 ? "ficarão" : "ficará"} de fora.` : "."}</p></div>
     <div class="row"><button class="btn" data-action="trocar" ${batch.enviando ? "disabled" : ""}>Trocar planilha</button><button class="btn primary" data-action="emitir" ${ok.length && !batch.enviando ? "" : "disabled"}>${batch.enviando ? "Criando lote…" : `Emitir ${ok.length} ${plural(ok.length, "nota")}`}</button></div></div>
     ${restrita() ? '<p class="muted" style="font-size:13px">Ambiente de produção restrita: as notas vão para a Sefin de testes e não têm valor fiscal.</p>' : ""}
+    ${rep ? `<div class="alert"><span><b>${rep} ${plural(rep, "linha repetida", "linhas repetidas")}.</b> Cliente que já tem nota neste mês, ou linha duplicada. Por segurança, ficam de fora.</span><label class="check" style="padding:0"><input type="checkbox" id="incluirRep" ${batch.incluirRepetidas ? "checked" : ""} ${batch.enviando ? "disabled" : ""}> Emitir mesmo assim</label></div>` : ""}
     <div class="tablewrap cards"><table>${CAB_LOTE}<tbody>${batch.rows.map(linhaPreview).join("")}</tbody></table></div>`;
         }
 
@@ -4006,6 +4014,11 @@
         }
         if (t.id === "fotoFile" && t.files[0]) {
           salvarFoto(t.files[0]).catch((ex) => toast(ex.message));
+          return;
+        }
+        if (t.id === "incluirRep" && batch) {
+          batch.incluirRepetidas = t.checked;
+          redesenhar();
           return;
         }
         if (t.dataset.filter) {

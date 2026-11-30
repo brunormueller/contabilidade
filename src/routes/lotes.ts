@@ -3,7 +3,7 @@ import { z } from "zod";
 import { db } from "../db/client.js";
 import { carregarEmpresa } from "../domain/empresa.js";
 import { processarEnvios } from "../domain/envios.js";
-import { criarLote, hashLinhas, listarLotes, notasDoLote, padroesDaEmpresa, reprocessarLote, resumoLote } from "../domain/lotes.js";
+import { criarLote, hashLinhas, listarLotes, marcarRepetidas, notasDoLote, padroesDaEmpresa, reprocessarLote, resumoLote } from "../domain/lotes.js";
 import { LIMITE_LINHAS, validarLinhas } from "../domain/planilha.js";
 import { env } from "../env.js";
 import { processarFila } from "../nfse/fila.js";
@@ -22,8 +22,11 @@ const linhas = z
 /** Confere as linhas sem gravar nada: é a tela "Conferir lote". */
 rotaLotes.post("/validar", async (c) => {
   const b = await corpo(c, z.object({ linhas }));
-  const e = await carregarEmpresa(await db(), c.get("user").empresaId);
-  return c.json(validarLinhas(b.linhas, padroesDaEmpresa(e), hojeBR()));
+  const d = await db();
+  const { empresaId } = c.get("user");
+  const e = await carregarEmpresa(d, empresaId);
+  const v = validarLinhas(b.linhas, padroesDaEmpresa(e), hojeBR());
+  return c.json({ ...v, rows: await marcarRepetidas(d, empresaId, env().NFSE_AMBIENTE, v.rows) });
 });
 
 const NovoLote = z.object({
@@ -31,6 +34,8 @@ const NovoLote = z.object({
   chave: z.string().regex(/^[A-Za-z0-9-]{8,100}$/, "Chave de envio inválida."),
   arquivo: z.string().max(200).default(""),
   linhas,
+  // emitir também quem já tem nota no mês (o usuário confirmou na conferência)
+  incluirRepetidas: z.boolean().default(false),
 });
 
 /** Cria o lote com as linhas sem erro. As que têm erro voltam em "ignoradas", como no protótipo. */
@@ -42,13 +47,19 @@ rotaLotes.post("/", async (c) => {
   const e = await carregarEmpresa(d, u.empresaId);
   const v = validarLinhas(b.linhas, padroesDaEmpresa(e), hoje);
   if (v.faltando.length) throw invalido(`Faltam colunas na planilha: ${v.faltando.join(", ")}.`, { faltando: v.faltando });
-  const boas = v.rows.filter((r) => !r.errors.length);
+  const rows = await marcarRepetidas(d, u.empresaId, env().NFSE_AMBIENTE, v.rows);
+  const fora = (x: (typeof rows)[number]) => !b.incluirRepetidas && !!x.repetida;
+  const validas = rows.filter((r) => !r.errors.length);
+  const boas = validas.filter((x) => !fora(x));
   const r = await criarLote(
     d,
-    { empresaId: u.empresaId, usuarioId: u.id, ambiente: env().NFSE_AMBIENTE, arquivo: b.arquivo, chave: b.chave, hash: hashLinhas(b.linhas), linhas: boas, hoje },
-    (tx, loteId) => auditar(tx, c, "criar_lote", "lote", loteId, { qtd: boas.length, arquivo: b.arquivo }),
+    {
+      empresaId: u.empresaId, usuarioId: u.id, ambiente: env().NFSE_AMBIENTE, arquivo: b.arquivo, chave: b.chave, hash: hashLinhas(b.linhas), linhas: boas, hoje,
+      ...(validas.length && !boas.length && { semLinhas: "Todos os clientes da planilha já têm nota neste mês. Marque para emitir mesmo assim, se for o caso." }),
+    },
+    (tx, loteId) => auditar(tx, c, "criar_lote", "lote", loteId, { qtd: boas.length, arquivo: b.arquivo, ...(b.incluirRepetidas && { incluiuRepetidas: validas.filter((x) => x.repetida).length }) }),
   );
-  const ignoradas = v.rows.filter((x) => x.errors.length).map((x) => ({ linha: x.i, erros: x.errors }));
+  const ignoradas = rows.filter((x) => x.errors.length || fora(x)).map((x) => ({ linha: x.i, erros: x.errors.length ? x.errors : [x.repetida!] }));
   return c.json({ lote: await resumoLote(d, u.empresaId, r.lote.id), ignoradas }, r.criado ? 201 : 200);
 });
 
@@ -85,10 +96,10 @@ rotaLotes.post("/:id/reprocessar", async (c) => {
   const lote = await resumoLote(d, u.empresaId, c.req.param("id"));
   // sem notaId, volta tudo; com ele, só aquela nota vai para a fila
   const { notaId } = await corpo(c, z.object({ notaId: z.uuid({ message: "Nota inválida." }).optional() }));
-  const n = await d.transaction(async (tx) => {
-    const n = await reprocessarLote(tx, u.empresaId, lote.id, notaId);
-    await auditar(tx, c, "reprocessar_lote", "lote", lote.id, { notas: n, ...(notaId && { notaId }) });
-    return n;
+  const res = await d.transaction(async (tx) => {
+    const res = await reprocessarLote(tx, u.empresaId, lote.id, notaId);
+    await auditar(tx, c, "reprocessar_lote", "lote", lote.id, { notas: res.n, bloqueadas: res.bloqueadas.length, ...(notaId && { notaId }) });
+    return res;
   });
-  return c.json({ ...(await resumoLote(d, u.empresaId, lote.id)), reprocessadas: n });
+  return c.json({ ...(await resumoLote(d, u.empresaId, lote.id)), reprocessadas: res.n, bloqueadas: res.bloqueadas });
 });
