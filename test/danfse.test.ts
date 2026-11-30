@@ -42,6 +42,12 @@ describe("dados do DANFSe", () => {
     expect(x.complementares[0]).toBe("Imóvel: Rua B, 10, Amizade, CEP 89.255-300, Jaraguá do Sul / SC");
   });
 
+  it("mostra o imóvel também no formato de produção (endereço direto no grupo)", () => {
+    const prod = xml().replace(/<imovel><cMun>\d+<\/cMun><gUnidImob>(<end>.*?<\/end>)<\/gUnidImob><\/imovel>/, "<imovel>$1</imovel>");
+    expect(prod).toContain("<imovel><end>");
+    expect(dadosDanfse(prod).complementares[0]).toBe("Imóvel: Rua B, 10, Amizade, CEP 89.255-300");
+  });
+
   it("QR Code aponta para a consulta pública do ambiente da nota", () => {
     expect(urlConsulta(CHAVE, false)).toBe(`https://www.nfse.gov.br/ConsultaPublica/?tpc=1&chave=${CHAVE}`);
     expect(urlConsulta(CHAVE, true)).toContain("producaorestrita");

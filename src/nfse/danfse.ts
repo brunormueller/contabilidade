@@ -82,7 +82,8 @@ export function dadosDanfse(xml: string) {
 
   const ibs = no(inf, "IBSCBS");
   const cstTrib = no(dps, "IBSCBS/valores/trib/gIBSCBS") ?? no(dps, "IBSCBS/valores/trib");
-  const endImovel = no(dps, "IBSCBS/imovel/gUnidImob/end");
+  // homologação (NT 009): imovel/gUnidImob/end; produção: imovel/end
+  const endImovel = no(dps, "IBSCBS/imovel/gUnidImob/end") ?? no(dps, "IBSCBS/imovel/end");
   const retido = d("valores/trib/tribMun/tpRetISSQN") === "2" || d("valores/trib/tribMun/tpRetISSQN") === "3";
   const totalRet = n("valores/vTotalRet");
   const chave = (inf.getAttribute?.("Id") ?? "").replace(/^NFS/, "");
