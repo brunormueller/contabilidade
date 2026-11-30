@@ -88,6 +88,10 @@ export function montarDps(a: { empresa: EmpresaDps; nota: NotaDps; ambiente: Amb
   const comEndereco = exigeEnderecoImovel(ambiente, ibs?.cIndOp);
   const end = n.tomadorEnd;
   if (comEndereco && !end) throw new ConfigIncompleta("Informe o endereço do tomador: este indicador de operação exige o endereço do imóvel (E0938).");
+  // Serviço em imóvel (limpeza de piscina, subitem 7.10: ISS devido onde é executado, LC 116 art. 3º):
+  // o local da prestação é o município do imóvel atendido, não o da empresa.
+  const noImovel = sobreImovel(ibs?.cIndOp) || n.cTribNac.startsWith("0710");
+  const cLocPrestacao = (noImovel && end?.cMun) || e.cLocPrestacao || e.ibge;
   const endImovel = (x: NonNullable<typeof end>) =>
     g("end", t("CEP", x.cep), t("xLgr", x.xLgr), t("nro", x.nro), t("xCpl", x.xCpl), t("xBairro", x.xBairro));
   const imovel = () =>
@@ -132,7 +136,7 @@ export function montarDps(a: { empresa: EmpresaDps; nota: NotaDps; ambiente: Amb
     ) +
     // 0 = o destinatário é o próprio tomador (E0910: não enviamos o grupo "dest")
     (lay.indDest === "infDPS" ? t("indDest", ibs?.indDest ?? "0") : "") +
-    g("serv", g("locPrest", t("cLocPrestacao", e.cLocPrestacao || e.ibge)), cServ) +
+    g("serv", g("locPrest", t("cLocPrestacao", cLocPrestacao)), cServ) +
     g(
       "valores",
       g("vServPrest", t("vServ", dec2(n.valor))),

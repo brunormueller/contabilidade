@@ -93,6 +93,16 @@ describe("DPS contra o XSD oficial", () => {
     expect((await validarXsd(xml, ambiente)).erros.filter((m) => !/Signature/.test(m))).toEqual([]);
   });
 
+  it.each(["producao_restrita", "producao"] as const)("%s: limpeza de piscina é prestada no município do cliente, não no da empresa", (ambiente) => {
+    const tomadorEnd = { cep: "89255300", xLgr: "Rua A", nro: "1", xCpl: "", xBairro: "Centro", cMun: "4208906" };
+    const e = { ...empresa, ibge: "4206504", cLocPrestacao: "4206504", ibsCbs: { ...IBS, cIndOp: "020201" } };
+    const loc = (n: Partial<NotaDps>) => /<cLocPrestacao>(\d+)</.exec(montarDps({ empresa: e, nota: { ...nota, tomadorEnd, ...n }, ambiente, dhEmi }).xml)![1];
+    expect(loc({ cTribNac: "071002" })).toBe("4208906");
+    // outro serviço, sem relação com imóvel: vale a configuração da empresa
+    const semImovel = montarDps({ empresa: { ...e, ibsCbs: IBS }, nota: { ...nota, tomadorEnd }, ambiente, dhEmi }).xml;
+    expect(semImovel).toContain("<cLocPrestacao>4206504</cLocPrestacao>");
+  });
+
   it("produção: cIndOp de imóvel leva o endereço direto no grupo imovel e passa no XSD (E0932)", async () => {
     const tomadorEnd = { cep: "89270000", xLgr: "Rua A", nro: "1", xCpl: "", xBairro: "Centro", cMun: "4208906" };
     const e = { ...empresa, ibsCbs: { ...IBS, cIndOp: "020201" } };
