@@ -97,6 +97,18 @@ describe("criar lote", () => {
     expect(sefin.chamadas.emitir.sort()).toEqual(ids.sort());
   });
 
+  it("reenvia uma nota só; as outras rejeitadas continuam paradas", async () => {
+    const { c, lote } = await novoLote();
+    await d.update(notas).set({ status: "rejeitada" });
+    const [a, b] = await notasDe(c, lote.id);
+    expect((await c.post(`/api/lotes/${lote.id}/reprocessar`, { notaId: "x" })).status).toBe(400);
+    const r = (await (await c.post(`/api/lotes/${lote.id}/reprocessar`, { notaId: b!.id })).json()) as { reprocessadas: number };
+    expect(r.reprocessadas).toBe(1);
+    await c.post(`/api/lotes/${lote.id}/processar`);
+    const depois = await notasDe(c, lote.id);
+    expect(depois.map((n) => [n.id, n.status])).toEqual([[a!.id, "rejeitada"], [b!.id, "autorizada"]]);
+  });
+
   it("contador importa, processa e reprocessa o lote", async () => {
     const k = await comoContador();
     const r = await k.post("/api/lotes", { chave: randomUUID(), linhas: [linha()] });

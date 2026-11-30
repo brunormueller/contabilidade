@@ -210,11 +210,11 @@ export async function notasDoLote(d: DB, loteId: string) {
 }
 
 /** Volta para a fila as rejeitadas e as que pararam em "verificar" depois de muitas tentativas. */
-export async function reprocessarLote(d: DB | Tx, empresaId: string, loteId: string) {
+export async function reprocessarLote(d: DB | Tx, empresaId: string, loteId: string, notaId?: string) {
   const ids = await d
     .select({ id: notas.id, status: notas.status, prox: notas.proximaTentativaEm })
     .from(notas)
-    .where(and(eq(notas.loteId, loteId), eq(notas.empresaId, empresaId), inArray(notas.status, ["rejeitada", "verificar"])));
+    .where(and(eq(notas.loteId, loteId), eq(notas.empresaId, empresaId), inArray(notas.status, ["rejeitada", "verificar"]), notaId ? eq(notas.id, notaId) : undefined));
   const alvo = ids.filter((n) => n.status === "rejeitada" || n.prox == null).map((n) => n.id);
   if (!alvo.length) return 0;
   // "verificar" continua "verificar": a fila consulta a Sefin antes de reenviar

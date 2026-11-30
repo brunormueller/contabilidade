@@ -83,9 +83,11 @@ rotaLotes.post("/:id/reprocessar", async (c) => {
   const d = await db();
   const u = c.get("user");
   const lote = await resumoLote(d, u.empresaId, c.req.param("id"));
+  // sem notaId, volta tudo; com ele, só aquela nota vai para a fila
+  const { notaId } = await corpo(c, z.object({ notaId: z.uuid({ message: "Nota inválida." }).optional() }));
   const n = await d.transaction(async (tx) => {
-    const n = await reprocessarLote(tx, u.empresaId, lote.id);
-    await auditar(tx, c, "reprocessar_lote", "lote", lote.id, { notas: n });
+    const n = await reprocessarLote(tx, u.empresaId, lote.id, notaId);
+    await auditar(tx, c, "reprocessar_lote", "lote", lote.id, { notas: n, ...(notaId && { notaId }) });
     return n;
   });
   return c.json({ ...(await resumoLote(d, u.empresaId, lote.id)), reprocessadas: n });

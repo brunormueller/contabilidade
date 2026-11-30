@@ -2589,10 +2589,22 @@
         }
         render();
       }
-      async function reprocessarLote(b) {
-        await api("POST", `/lotes/${b.loteId}/reprocessar`, {});
+      const podeReenviar = (n) => podeEmitir() && (n.status === "rejeitada" || (n.status === "verificar" && !n.proximaTentativaEm));
+      async function reprocessarLote(b, notaId) {
+        await api("POST", `/lotes/${b.loteId}/reprocessar`, notaId ? { notaId } : {});
         await atualizarLote(b);
         processarLote(b);
+      }
+      /** Em produção a nota tem valor fiscal: pergunta antes de reenviar. */
+      function pedirReenvio(notaId) {
+        const b = batch;
+        if (!b || !b.loteId) return;
+        if (restrita()) return reprocessarLote(b, notaId);
+        const alvo = b.notas.filter((n) => (notaId ? n.id === notaId : podeReenviar(n)));
+        const total = alvo.reduce((a, n) => a + n.valor, 0);
+        openModal(
+          `<h2>Emitir ${alvo.length} ${plural(alvo.length, "nota")} com valor fiscal?</h2><p class="muted">${notaId && alvo[0] ? `${esc(alvo[0].tomador.nome)}, ` : ""}${brl(total)}. Depois de autorizada, só dá para desfazer cancelando.</p><div class="row" style="justify-content:flex-end"><button class="btn" data-action="fechar">Voltar</button><button class="btn primary" data-action="confirmaReenvioNota" data-id="${esc(notaId || "")}">Emitir</button></div>`,
+        );
       }
 
       function telaInicialLote(lotes) {
@@ -2672,7 +2684,7 @@
       <td class="num" data-label="Valor">${brl(n.valor)}</td>
       <td class="num" data-label="Retenções">${retencoes(n).length ? `${retencoes(n).join("<br>")}<span class="sub">líquido ${brl(n.vLiq)}</span>` : '<span class="muted">—</span>'}</td>
       <td data-label="Vencimento">${fmtDate(n.vencimento)}</td>
-      <td data-label="Situação">${chipNota(n)}${detalheNota(n)}</td>
+      <td data-label="Situação">${chipNota(n)}${detalheNota(n)}${podeReenviar(n) ? `<div><button class="link" data-action="reenviarUma" data-id="${esc(n.id)}">Reenviar só esta</button></div>` : ""}</td>
     </tr>`;
       }
       const CAB_LOTE =
@@ -3896,7 +3908,12 @@
         emitir: () => emitirLote(),
         abrirLote: (a) => abrirLote(a.dataset.id),
         continuarLote: () => batch && batch.loteId && processarLote(batch),
-        reprocessar: () => batch && batch.loteId && reprocessarLote(batch),
+        reprocessar: () => pedirReenvio(),
+        reenviarUma: (a) => pedirReenvio(a.dataset.id),
+        confirmaReenvioNota: async (a) => {
+          closeModal();
+          await reprocessarLote(batch, a.dataset.id || undefined);
+        },
         ver: (a) => verNota(a.dataset.id),
         pdf: (a) => baixarDaApi(`/notas/${encodeURIComponent(a.dataset.id)}/danfse`, `DANFSe-${a.dataset.num}.pdf`),
         xml: async (a) => {
