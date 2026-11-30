@@ -2781,6 +2781,7 @@
         )
         .join("")}
     </select></div>
+    <button class="btn" data-action="zipPdfs" ${list.length ? "" : "disabled"}>Baixar PDFs (.zip)</button>
     <button class="btn" data-action="zipMes" ${list.length ? "" : "disabled"}>Baixar XMLs (.zip)</button>
   </div></div>
   ${
@@ -2856,6 +2857,35 @@
         const r = await api("POST", `/notas/${encodeURIComponent(id)}/cancelar`, {});
         render();
         toast(r.mensagem);
+      }
+      /** Um PDF por nota da lista na tela (mês e situação escolhidos), 4 por vez. */
+      async function zipPdfs(lista, nome) {
+        if (!lista.length) return toast("Nenhuma nota para baixar.");
+        if (typeof JSZip === "undefined") return toast("O compactador não carregou. Recarregue a página.");
+        const z = new JSZip(),
+          falhas = [];
+        let i = 0,
+          feitas = 0;
+        const baixarProxima = async () => {
+          while (i < lista.length) {
+            const n = lista[i++];
+            try {
+              const r = await fetch(`/api/notas/${encodeURIComponent(n.id)}/danfse`, { credentials: "same-origin" });
+              if (!r.ok) throw new Error(String(r.status));
+              // nome com o cliente, sem caractere que o Windows recusa
+              const cliente = String(n.tomador.nome).replace(/[\\/:*?"<>|]+/g, " ").trim().slice(0, 60);
+              z.file(`DANFSe-${n.numero}${n.status === "cancelada" ? "-cancelada" : ""} ${cliente}.pdf`, await r.blob());
+            } catch (e) {
+              falhas.push(n.numero);
+            }
+            toast(`Gerando PDFs: ${++feitas} de ${lista.length}`);
+          }
+        };
+        await Promise.all([0, 1, 2, 3].map(baixarProxima));
+        // zip incompleto não sai calado: o contador precisa saber que falta nota
+        if (falhas.length) return toast(`Não baixei: falhou o PDF da nota ${falhas.slice(0, 5).join(", ")}${falhas.length > 5 ? "…" : ""}. Tente de novo.`);
+        await baixar(nome, await z.generateAsync({ type: "blob" }));
+        toast(`${lista.length} ${plural(lista.length, "PDF baixado", "PDFs baixados")}`);
       }
       async function zipArquivos(arquivos, nome) {
         if (!arquivos.length) {
@@ -3932,6 +3962,7 @@
         confirmaCancel: (a) => confirmaCancel(a.dataset.id),
         verificarCanc: (a) => verificarCanc(a.dataset.id),
         fechar: () => closeModal(),
+        zipPdfs: () => zipPdfs(Array.isArray(dados) ? dados : [], `DANFSe-${F.notasMes}.zip`),
         zipMes: async () =>
           zipArquivos(
             await api("GET", `/notas/xmls?mes=${F.notasMes}&status=${F.notasStatus}`),
